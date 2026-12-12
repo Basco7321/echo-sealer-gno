@@ -2,26 +2,45 @@
 
 *Gnome Tavern Hackathon submission.*
 
-Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a small GNOT price prediction stall.
+Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: **The First Seal**, a world-wide race to be the first wallet to seal each of the 99 Echo species, plus daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a small GNOT price prediction stall.
 
-This repository holds **only the Gno.land part of the game**: the realm (smart contract), its tests, and the code that connects the game to it. The rest of the game is closed source because we plan a commercial release. Art, audio, maps and other game code are not included.
+This repository holds **only the Gno.land part of the game**: the two realms (smart contracts), their tests, and the code that connects the game to it. The rest of the game is closed source because we plan a commercial release. Art, audio, maps and other game code are not included.
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
 - **Demo video:** *(link added at submission)*
-- **Realm on testnet (onyx-1):** [`gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`](https://onyx.testnets.gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2)
-- **Mainnet:** see [Mainnet](#mainnet) below
+- **Mainnet (gnoland-1), seal ledger:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger)
+- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop)
+- Earlier testnet copy (onyx-1): `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
 
-## The realm page
+## The First Seal (sealledger realm)
+
+Every time a player seals an Echo in the game, the game offers to write it on chain. The player signs `Seal(species, level, place)` in Adena. The first wallet in the world to record a species becomes its **First Sealer**, forever; the next two are kept as runners-up. Inside the game, the dex shows each species' First Sealer read live from the chain, and a banner celebrates when you take one.
+
+| Path | What it shows |
+|---|---|
+| `sealledger` | Live stats, the First Sealer of every discovered species, top collectors, the latest 20 seals, first boss clears, call links |
+| `sealledger:species/<id>` | One species: how many seals, and its first three sealers with level, place, block and time |
+| `sealledger:player/<addr>` | One wallet: species recorded, which of them it was first to, bosses cleared |
+
+| Function | Kind | What it does |
+|---|---|---|
+| `Seal(species, level, place)` | signed | Records a seal. Only the 99 known dex ids are accepted; level 1–999; one write per block per wallet; max 10,000 per wallet |
+| `RecordClear(boss)` | signed | Records a boss clear; the first clear of each boss is kept |
+| `FirstSealer(species)` · `SealedBy(addr)` · `Stats()` | read | What the game reads for the dex and banners |
+
+Honest limit: levels and places come from the game client, so they are claims. Only a wallet's first seal of a species counts toward First Sealer and the rankings, which keeps spam from moving the race.
+
+## The shop realm page
 
 Open the realm in gnoweb to see live data. `Render` builds an English page with sub-pages:
 
 | Path | What it shows |
 |---|---|
-| `echoshop2` | What the game is, play link, live stats (players, check-ins today and in total, shop sales, open listings, trades, price feed, reward pool), top check-in streaks, newest listings, recent trades, call links |
-| `echoshop2:market` | Up to 30 newest open listings with a Buy link each, and the 20 most recent trades |
-| `echoshop2:shop` | Every shop item with its USD price, its GNOT price right now, the purchase limit and a Buy link |
-| `echoshop2:players` | Player count and the check-in streak leaderboard (top 10) |
-| `echoshop2:prediction` | Current GNOT price, when it was posted, reward pool, open predictions, and Predict / Settle / Deposit links |
+| `echoshop` | What the game is, play link, live stats (players, check-ins today and in total, shop sales, open listings, trades, price feed, reward pool), top check-in streaks, newest listings, recent trades, call links |
+| `echoshop:market` | Up to 30 newest open listings with a Buy link each, and the 20 most recent trades |
+| `echoshop:shop` | Every shop item with its USD price, its GNOT price right now, the purchase limit and a Buy link |
+| `echoshop:players` | Player count and the check-in streak leaderboard (top 10) |
+| `echoshop:prediction` | Current GNOT price, when it was posted, reward pool, open predictions, and Predict / Settle / Deposit links |
 
 The call links use gnoweb's `$help&func=...` page, so anyone can try `Attend`, `Buy` or `Predict` straight from the browser with Adena or a `gnokey` command. List lengths are capped so rendering stays cheap.
 
@@ -30,7 +49,7 @@ The call links use gnoweb's `$help&func=...` page, so anyone can try `Attend`, `
 ```
  Godot game (WebAssembly in the browser)
    │  godot/gno.gd injects a small JS bridge and waits for each result
-   ├── reads  ──► RPC  abci_query vm/qeval  "echoshop2.Market()"     (no wallet needed)
+   ├── reads  ──► RPC  abci_query vm/qeval  "echoshop.Market()"     (no wallet needed)
    └── writes ──► Adena wallet  DoContract(/vm.m_call ...)            (player approves every tx)
                   or, on a phone without Adena, a delegated key kept in the browser (web/gnolocal)
 ```
@@ -39,7 +58,7 @@ The call links use gnoweb's `$help&func=...` page, so anyone can try `Attend`, `
 - **Writes** are signed in Adena with `DoContract`. The player sees and approves every transaction.
 - **Phones:** Adena has no mobile browser extension, so the PC wallet can `Delegate` a key that lives in the phone's browser. Calls signed by that key count as the main account. The PC can remove it at any time with `Undelegate`.
 - **The realm decides.** Prices, purchase counts, saves and prediction results are computed on chain. The game never sends a price or a date that the realm trusts.
-- The current web build only signs on the testnet. It refuses other networks until the mainnet realm path is set in the game config.
+- The web build signs on **mainnet (gnoland-1)** and refuses to sign on any other network.
 
 ## Realm functions
 
@@ -96,24 +115,19 @@ web/gnolocal/           phone signing bundle (gno-js-client); the key stays in t
 You need the `gno` CLI ([install guide](https://docs.gno.land/)).
 
 ```
-cd realm/echoshop
-gno test -v .
+cd realm/sealledger && gno test -v .
+cd ../echoshop && gno test -v .
 ```
 
-The tests cover check-ins and streaks, USD-to-GNOT pricing, buying with change and limits, saves, the market (own listing, exact payment, cancel, open limit), phone delegation, predictions (fees, pool, win / lose / same / refund), signer handling in crossing calls, and every `Render` page.
-
-## Testnet
-
-- Network: `onyx-1` · RPC `https://rpc.onyx.testnets.gno.land`
-- Realm path: `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
-- Page: https://onyx.testnets.gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2
-
-The testnet copy is the earlier version of this realm (no streaks or stats pages yet, and no `socket_awl` item). The code in this repository is what goes to mainnet.
+The seal ledger tests cover First Sealer order, repeat seals not counting twice, unknown species, bad levels and tags, the one-write-per-block limit, boss clears and every `Render` page. The shop tests cover check-ins and streaks, USD-to-GNOT pricing, buying with change and limits, saves, the market (own listing, exact payment, cancel, open limit), phone delegation, predictions (fees, pool, win / lose / same / refund), signer handling in crossing calls, and every `Render` page.
 
 ## Mainnet
 
-- Mainnet deployment link: TBD
-- Mainnet realm or package path: TBD
+- Mainnet deployment link: https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger
+- Mainnet realm or package path: `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger` and `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`
+- Network: `gnoland-1` · RPC `https://rpc.gno.land`
+
+Earlier testnet copy (onyx-1, older shop version): `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
 
 ## Roadmap
 
