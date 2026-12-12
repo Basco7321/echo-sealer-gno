@@ -1,31 +1,86 @@
-# Echo Sealer — The First Seal · Gno.land integration
+# Echo Sealer: The First Seal · Gno.land integration
 
-*Gnome Tavern Hackathon submission.* Echo Sealer is a 2D monster-sealing RPG built in Godot 4. It runs in the browser.
+*Gnome Tavern Hackathon submission.*
 
-This repository holds **only the Gno.land part of the game**: the on-chain realm and the code that connects the game to it. The rest of the game is closed-source because we plan a commercial release. Art, audio, maps and other game code are not included.
+Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a small GNOT price prediction stall.
+
+This repository holds **only the Gno.land part of the game**: the realm (smart contract), its tests, and the code that connects the game to it. The rest of the game is closed source because we plan a commercial release. Art, audio, maps and other game code are not included.
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
 - **Demo video:** *(link added at submission)*
-- **Realm (testnet onyx-1):** [`gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`](https://gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2)
+- **Realm on testnet (onyx-1):** [`gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`](https://onyx.testnets.gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2)
+- **Mainnet:** see [Mainnet](#mainnet) below
 
-## What the chain does in the game
+## The realm page
 
-| In the game | Realm call |
+Open the realm in gnoweb to see live data. `Render` builds an English page with sub-pages:
+
+| Path | What it shows |
 |---|---|
-| Connect the Adena wallet at the title screen, in Settings, or with Gigi in Gnotopia | `adena.AddEstablish` / `GetAccount` |
-| Daily attendance stamp | `Attend`, `AttendedToday` |
-| G-Shop: buy cosmetics and items with GNOT | `Buy`, `BoughtOf`, `Prices`, `Purchases` |
-| Cloud save: save on chain, load on any device | `SaveGame`, `LoadGame`, `SavedAt` |
-| Gnome Market: players list items and echoes and buy from each other | `List`, `BuyListing`, `Unlist`, `Market`, `Mine` |
-| Oracle stall: an UP/DOWN prediction on the GNOT price, 5% fee, shared reward pool | `Predict`, `Settle`, `Bets`, `Pool`, `Deposit` |
-| Price feed for the oracle (posted by a poster account) | `PostPrice`, `Price`, `NeedPrice` |
-| Phone play without Adena: the PC wallet delegates a key stored in the phone's browser | `Delegate`, `Undelegate`, `MainOf` |
+| `echoshop2` | What the game is, play link, live stats (players, check-ins today and in total, shop sales, open listings, trades, price feed, reward pool), top check-in streaks, newest listings, recent trades, call links |
+| `echoshop2:market` | Up to 30 newest open listings with a Buy link each, and the 20 most recent trades |
+| `echoshop2:shop` | Every shop item with its USD price, its GNOT price right now, the purchase limit and a Buy link |
+| `echoshop2:players` | Player count and the check-in streak leaderboard (top 10) |
+| `echoshop2:prediction` | Current GNOT price, when it was posted, reward pool, open predictions, and Predict / Settle / Deposit links |
 
-The game calls the realm in two ways:
-- **Reads** go through RPC `vm/qeval`. No wallet is needed for these.
-- **Writes** are signed in Adena (`DoContract`). The player approves every transaction in the wallet.
+The call links use gnoweb's `$help&func=...` page, so anyone can try `Attend`, `Buy` or `Predict` straight from the browser with Adena or a `gnokey` command. List lengths are capped so rendering stays cheap.
 
-The build is testnet-only. The game refuses to sign on any other network.
+## How the game talks to the chain
+
+```
+ Godot game (WebAssembly in the browser)
+   │  godot/gno.gd injects a small JS bridge and waits for each result
+   ├── reads  ──► RPC  abci_query vm/qeval  "echoshop2.Market()"     (no wallet needed)
+   └── writes ──► Adena wallet  DoContract(/vm.m_call ...)            (player approves every tx)
+                  or, on a phone without Adena, a delegated key kept in the browser (web/gnolocal)
+```
+
+- **Reads** go through RPC `vm/qeval`. The game reads things like `Account`, `Prices`, `Market`, `Mine`, `Purchases`, `Bets`, `Pool`, `Price` and `Now`.
+- **Writes** are signed in Adena with `DoContract`. The player sees and approves every transaction.
+- **Phones:** Adena has no mobile browser extension, so the PC wallet can `Delegate` a key that lives in the phone's browser. Calls signed by that key count as the main account. The PC can remove it at any time with `Undelegate`.
+- **The realm decides.** Prices, purchase counts, saves and prediction results are computed on chain. The game never sends a price or a date that the realm trusts.
+- The current web build only signs on the testnet. It refuses other networks until the mainnet realm path is set in the game config.
+
+## Realm functions
+
+What is stored where:
+
+- **On chain:** check-in dates and streaks, how many of each shop item an account bought, the save file text, market listings (who listed what, for how much, who bought it), the GNOT price feed, open predictions, the reward pool and win counts.
+- **Only in the game save:** the actual items, Echoes, levels and map progress. The game reads the chain and then gives the player what is still owed (for example "bought 3 eggs, 2 delivered so far").
+
+### Signed calls (transactions)
+
+| Function | What it does | Stored on chain |
+|---|---|---|
+| `Attend()` | Daily check-in, once per UTC day. The game hands out the daily gift. | Last check-in date, current and best streak, totals |
+| `Buy(name, n)` | Buys `n` of a shop item with the GNOT sent along. Prices are set in USD and converted with the posted GNOT price, rounded up to 0.01 GNOT. Change is refunded. Some items have a per-account limit. | Count bought per account and item, shop income |
+| `SaveGame(data)` | Uploads the save (max 48,000 chars, overwrites). Load it on any device with the same wallet. | Save text and save time |
+| `Delegate(phone)` | Registers a phone key that may act for this account. GNOT sent along goes to the phone key for gas. | Phone key → main account |
+| `Undelegate(phone)` | Removes that phone key. | — |
+| `List(item, n, price)` | Puts `n` of an in-game item on the market for `price` ugnot (max 10 open per account). Returns the listing id. | Listing: seller, item, count, price, state |
+| `BuyListing(id)` | Buys a listing. Send exactly its price. The GNOT goes straight to the seller; the realm keeps nothing. | Buyer, state = sold |
+| `Unlist(id)` | Seller cancels an open listing. | State = cancelled |
+| `Predict(window, up)` | Stakes 0.1–10 GNOT on the GNOT price being higher (`up=true`) or lower after `window` seconds (30s to 24h). 5% goes to the reward pool. Max 3 open per account. | Open prediction |
+| `Settle(id)` | Resolves a prediction once a newer price is posted. Win pays 2× the net stake from the pool; same price returns the stake; no new price within 10 minutes after the window refunds everything. | Pool, win count |
+| `Deposit()` | Adds the GNOT sent along to the reward pool. Anyone can fund it. | Pool |
+| `PostPrice(micro)` | Admin or poster account posts the GNOT price in micro-USD. | Price and its time |
+| `SetPoster(addr)` | Admin changes the price poster account. | Poster |
+| `Withdraw(ugnot)` | Admin takes out shop income. The reward pool and open stakes cannot be withdrawn. | Income |
+
+### Read-only (vm/qeval)
+
+| Function | Returns |
+|---|---|
+| `Account(addr)` | `"attendedToday savedAt wins"` in one call |
+| `AttendedToday(addr)`, `StreakOf(addr)` | Check-in state; `"current best"` streak days |
+| `LoadGame(addr)`, `SavedAt(addr)` | Save text and its unix time |
+| `Prices()`, `PriceOf(name)` | Shop prices in ugnot right now |
+| `BoughtOf(addr, name)`, `Purchases(addr)` | What an account bought |
+| `Market()`, `Mine(addr)` | Open listings; listings an account sold or bought (`id\|item\|n\|ugnot\|seller\|state\|buyer;…`) |
+| `Bets(addr)`, `Pool()`, `WinsOf(addr)` | Open predictions, reward pool, wins |
+| `Price()`, `PriceAt()`, `NeedPrice()`, `Now()` | Price feed, its time, whether a prediction waits for a new price, chain time |
+| `MainOf(phone)` | The main account a phone key acts for |
+| `Render(path)` | The gnoweb page described above |
 
 ## Files
 
@@ -36,16 +91,43 @@ godot/gno.gd            Godot ↔ browser bridge: injects the JS that talks to A
 web/gnolocal/           phone signing bundle (gno-js-client); the key stays in the browser's localStorage
 ```
 
-### Run the realm tests
+## Run the realm tests
+
+You need the `gno` CLI ([install guide](https://docs.gno.land/)).
 
 ```
 cd realm/echoshop
-gno test .
+gno test -v .
 ```
+
+The tests cover check-ins and streaks, USD-to-GNOT pricing, buying with change and limits, saves, the market (own listing, exact payment, cancel, open limit), phone delegation, predictions (fees, pool, win / lose / same / refund), signer handling in crossing calls, and every `Render` page.
+
+## Testnet
+
+- Network: `onyx-1` · RPC `https://rpc.onyx.testnets.gno.land`
+- Realm path: `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
+- Page: https://onyx.testnets.gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2
+
+The testnet copy is the earlier version of this realm (no streaks or stats pages yet, and no `socket_awl` item). The code in this repository is what goes to mainnet.
+
+## Mainnet
+
+- Mainnet deployment link: TBD
+- Mainnet realm or package path: TBD
+
+## Roadmap
+
+- **New continents.** The game starts on Verdan; harder lands such as Emberan and Mistra open later.
+- **New characters** and companions with their own stories.
+- **Echo riding:** ride your sealed Echoes on land and in the air.
+- **Woodcutting and mining** as gathering skills that feed crafting.
+- **Deeper cooking** with more real-world recipes and buffs.
+- **Mini-games** around towns and Gnotopia.
+- **The final battle against Nox.**
 
 ## Notes
 
-- Comments in the code are in Korean. The game itself has Korean and English.
+- Most code comments are in Korean. Public function docs and the realm page are in English. The game itself has Korean and English.
 - The addresses in the tests are dummy accounts.
 
 ## License
@@ -54,4 +136,4 @@ The code in this repository is MIT licensed (see `LICENSE`). The game "Echo Seal
 
 ---
 
-**한국어 요약**: 에코 실러는 브라우저에서 하는 몬스터 봉인 RPG예요. 이 저장소에는 해커톤 심사용으로 Gno.land 연동 부분만 담았어요. 체인 계약(realm), 게임과 지갑을 잇는 코드, 폰 서명 묶음이에요. 게임 본체는 정식 출시를 위해 공개하지 않아요.
+**한국어 요약**: 에코 실러는 브라우저에서 하는 몬스터 봉인 RPG예요. 이 저장소에는 해커톤 심사용으로 Gno.land 연동 부분만 담았어요. 체인 계약(realm)과 테스트, 게임과 지갑을 잇는 코드, 폰 서명 묶음이에요. 게임 본체는 정식 출시를 위해 공개하지 않아요.
