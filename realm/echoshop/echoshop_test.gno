@@ -1,6 +1,9 @@
 package echoshop
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 const (
 	alice = "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5"
@@ -22,6 +25,9 @@ func reset() {
 	openCount = map[string]int{}
 	admin = bob
 	poster = InitPoster
+	players, streak, best, top = map[string]bool{}, map[string]int{}, map[string]int{}, []string{}
+	checkins, dayKey, dayCount, sales, revenue = 0, "", 0, 0, 0
+	openTotal, trades, volume, openBets = 0, 0, 0, 0
 }
 
 func TestAttendOncePerDay(t *testing.T) {
@@ -234,4 +240,108 @@ func TestCrossingCallUsesSigner(cur realm, t *testing.T) {
 	if LoadGame(alice) != "from phone" || LoadGame(phone) != "" {
 		t.Fatalf("phone must write to the main account")
 	}
+}
+
+func TestStreakLeaderboard(t *testing.T) {
+	reset()
+	for _, d := range []string{"2026-12-30", "2026-12-31", "2027-01-01"} { // 해 넘김도 이어짐
+		must(attend(alice, d))
+	}
+	must(attend(bob, "2027-01-01"))
+	if streak[alice] != 3 || best[alice] != 3 || len(top) != 2 || top[0] != alice || top[1] != bob {
+		t.Fatalf("streak %d best %d top %v", streak[alice], best[alice], top)
+	}
+	must(attend(alice, "2027-01-03")) // 하루 건너뜀 → 끊김, 최고 기록은 그대로
+	if streak[alice] != 1 || best[alice] != 3 {
+		t.Fatalf("broken streak %d best %d", streak[alice], best[alice])
+	}
+	if liveStreak(alice, "2027-01-04") != 1 || liveStreak(bob, "2027-01-04") != 0 {
+		t.Fatalf("live streak")
+	}
+	if checkins != 5 || dayKey != "2027-01-03" || dayCount != 1 || len(players) != 2 {
+		t.Fatalf("counts %d %s %d %d", checkins, dayKey, dayCount, len(players))
+	}
+	// 순위표는 TopN 까지만, 더 긴 기록이 위로
+	for i := 0; i < TopN+2; i++ {
+		a := "g1" + string(rune('a'+i)) + "00000000000000000000000000000000000000"
+		must(attend(a, "2027-01-03"))
+	}
+	if len(top) != TopN || top[0] != alice {
+		t.Fatalf("top size %d first %s", len(top), top[0])
+	}
+}
+
+func TestStats(t *testing.T) {
+	reset()
+	if _, err := buy(alice, "ticket", 2, 640_000); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := list(alice, "potion", 1, 500_000)
+	list(alice, "herb", 1, 100)
+	must2s(buyListing(bob, id, 500_000))
+	must(unlist(alice, 2))
+	pool = 5_000_000
+	b, _ := placeBet(bob, 60, true, 1_000_000, 0)
+	if sales != 2 || revenue != 640_000 || trades != 1 || volume != 500_000 || openTotal != 0 || openBets != 1 || len(players) != 2 {
+		t.Fatalf("stats %d %d %d %d %d %d", sales, revenue, trades, volume, openTotal, openBets)
+	}
+	must(postPrice(bob, 40_000, 61))
+	settle(bob, b, 61)
+	if openBets != 0 {
+		t.Fatalf("open bets after settle %d", openBets)
+	}
+}
+
+func must2s(_ string, err error) { must(err) }
+
+func TestDec(t *testing.T) {
+	for v, want := range map[int64]string{0: "0", 320_000: "0.32", 1_000_000: "1", 37_754: "0.037754", 12_500_000: "12.5", -50_000: "-0.05"} {
+		if got := dec(v); got != want {
+			t.Fatalf("dec(%d) = %s, want %s", v, got, want)
+		}
+	}
+}
+
+func has(t *testing.T, page, s, want string) {
+	if !strings.Contains(s, want) {
+		t.Fatalf("page %q must contain %q\n%s", page, want, s)
+	}
+}
+
+func TestRender(t *testing.T) {
+	reset()
+	home := Render("")
+	for _, w := range []string{"# Echo Sealer: The First Seal", PlayURL, RepoURL, "## Live stats", "No check-ins yet", "No open listings", "No trades yet", ":market)", "$help&func=Attend)", "$0.037754"} {
+		has(t, "home(empty)", home, w)
+	}
+	must(attend(alice, "2026-12-05"))
+	must(attend(alice, "2026-12-06"))
+	if _, err := buy(bob, "ticket", 1, 320_000); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := list(alice, "Moon`Fox", 2, 1_500_000)
+	list(alice, "potion", 1, 250_000)
+	must2s(buyListing(bob, id, 1_500_000))
+	pool = 10_000_000
+	home = Render("")
+	for _, w := range []string{"| Players | 2 |", "| Check-ins total | 2 |", "| Shop items sold | 1 (0.32 GNOT) |", "| Market: trades | 1 (1.5 GNOT volume) |", "| Market: open listings | 1 |", "10 GNOT", "`potion`", "`Moon'Fox`", "| 1 | `g1jg8mtu…sqf5` | 2 |"} {
+		has(t, "home", home, w)
+	}
+	has(t, "market", Render("market"), "$help&func=BuyListing&id=2)")
+	shop := Render("shop")
+	has(t, "shop", shop, "| Gnotopia Entry Ticket | `ticket` | $0.012 | 0.32 GNOT | — |")
+	has(t, "shop", shop, "$help&func=Buy&name=cos_halo&n=1)")
+	if len(shopOrder) != len(catalog) {
+		t.Fatalf("shopOrder must list every catalog item")
+	}
+	for _, n := range shopOrder {
+		if catalog[n].label == "" {
+			t.Fatalf("missing item %s", n)
+		}
+	}
+	has(t, "players", Render("players"), "Check-in streak leaderboard")
+	pred := Render("prediction")
+	has(t, "prediction", pred, "| Reward pool (free) | 10 GNOT |")
+	has(t, "prediction", pred, "$help&func=Predict&window=60&up=false)")
+	has(t, "404", Render("nope"), "Page not found")
 }

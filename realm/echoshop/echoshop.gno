@@ -1,5 +1,13 @@
-// Package echoshop: 에코 실러(Echo Sealer) 해커톤 데모용 realm. 테스트넷 전용 · 메인넷 미지원.
+// Package echoshop is the on-chain layer of "Echo Sealer: The First Seal",
+// a 2D monster-sealing RPG for the browser (Godot 4). Play: https://echosealer.itch.io/echo-sealer
 //
+// What lives here: daily check-ins (with streaks), the G-Shop (USD-pegged prices paid in GNOT),
+// a player-to-player market (GNOT goes straight to the seller), cloud saves, phone-key delegation,
+// and an UP/DOWN prediction stall on the GNOT price with a shared reward pool.
+// The game reads with vm/qeval and every write is signed by the player in Adena.
+// Render(path) shows live stats: "" (home), "market", "shop", "players", "prediction".
+//
+// 한국어 메모:
 //   - 값은 모두 GNOT(ugnot)으로 치른다. 따로 적립하는 포인트는 없다.
 //   - 상점 값은 달러 기준(마이크로 달러)으로 정해 두고, 올라온 GNOT 시세로 그때그때 GNOT 값을 셈한다.
 //   - 장터(List/BuyListing): 산 사람이 보낸 GNOT은 이 realm이 곧바로 판 사람에게 넘긴다.
@@ -20,18 +28,23 @@ import (
 )
 
 const (
-	MaxSave    = 48_000          // 저장 데이터 최대 길이 (글자)
-	MaxOpen    = 10              // 한 계정이 장터에 동시에 올려 둘 수 있는 수
-	MaxPrice   = 100_000_000_000 // 장터 한 건의 최고 값 (ugnot = 100,000 GNOT)
-	MarketPage = 60              // Market() 이 돌려주는 최신 매물 수
-	Step       = 10_000          // 상점 값은 0.01 GNOT 단위로 올림
-	InitPrice  = 37_754          // 배포할 때의 GNOT 시세 (마이크로 달러, 2026-12-07 $0.037754)
+	MaxSave    = 48_000                                     // 저장 데이터 최대 길이 (글자)
+	MaxOpen    = 10                                         // 한 계정이 장터에 동시에 올려 둘 수 있는 수
+	MaxPrice   = 100_000_000_000                            // 장터 한 건의 최고 값 (ugnot = 100,000 GNOT)
+	MarketPage = 60                                         // Market() 이 돌려주는 최신 매물 수
+	Step       = 10_000                                     // 상점 값은 0.01 GNOT 단위로 올림
+	InitPrice  = 37_754                                     // 배포할 때의 GNOT 시세 (마이크로 달러, 2026-12-07 $0.037754)
 	InitPoster = "g1pufqr0xyvtct3p7y8qe9mpd3dt9jxpv4yd250y" // 시세를 올리는 계정 (관리자가 SetPoster 로 바꿈)
-	FeeBP      = 500        // 예측에 걸 때 떼는 수수료 (만분율, 5%) → 리워드 풀에 쌓임
-	MinStake   = 100_000    // 예측 한 번에 걸 수 있는 최소 (0.1 GNOT)
-	MaxStake   = 10_000_000 // 최대 (10 GNOT)
-	MaxBets    = 3          // 한 계정이 동시에 걸어 둘 수 있는 예측 수
-	Grace      = 600        // 창이 끝나고 이만큼(초) 지나도 새 시세가 없으면 건 돈을 모두 돌려줌
+	FeeBP      = 500                                        // 예측에 걸 때 떼는 수수료 (만분율, 5%) → 리워드 풀에 쌓임
+	MinStake   = 100_000                                    // 예측 한 번에 걸 수 있는 최소 (0.1 GNOT)
+	MaxStake   = 10_000_000                                 // 최대 (10 GNOT)
+	MaxBets    = 3                                          // 한 계정이 동시에 걸어 둘 수 있는 예측 수
+	Grace      = 600                                        // 창이 끝나고 이만큼(초) 지나도 새 시세가 없으면 건 돈을 모두 돌려줌
+	TopN       = 10                                         // 출석 연속 순위표 길이
+	ScanCap    = 1000                                       // Render 가 장터를 거꾸로 훑는 최대 건수 (가스 상한)
+
+	PlayURL = "https://echosealer.itch.io/echo-sealer"
+	RepoURL = "https://github.com/Basco7321/echo-sealer-gno"
 )
 
 var (
@@ -58,28 +71,33 @@ var (
 )
 
 type item struct {
-	usd   int64 // 값 (마이크로 달러)
-	limit int   // 계정당 살 수 있는 수 (0 = 제한 없음)
+	usd   int64  // 값 (마이크로 달러)
+	limit int    // 계정당 살 수 있는 수 (0 = 제한 없음)
+	label string // Render 에 보이는 영어 이름
 }
 
+// shopOrder: Render 의 상점 표 순서 (catalog 와 같은 이름들)
+var shopOrder = []string{"egg_aurora", "egg_gnome", "ticket", "return_set", "seal_prism", "bait_star", "dye_hair", "dye_cloth", "reset_class", "reset_stat", "rename", "socket_awl", "bag_slot", "arena_pass", "char_slot", "cos_gnome_hat", "cos_star_cape", "cos_halo"}
+
 var catalog = map[string]item{
-	"egg_aurora":    {48_000, 3},  // 오로라 알: 필드에 없는 특수 에코
-	"egg_gnome":     {48_000, 3},  // 놈 정령의 알
-	"ticket":        {12_000, 0},  // 그노트피아 입장권
-	"return_set":    {16_000, 0},  // 귀환 정령석 50개 묶음
-	"seal_prism":    {12_000, 0},  // 프리즘 실 10장 (봉인 확률↑)
-	"bait_star":     {8_000, 0},   // 별가루 미끼 10개
-	"dye_hair":      {10_000, 0},  // 머리 염료
-	"dye_cloth":     {10_000, 0},  // 의상 염료
-	"reset_class":   {24_000, 0},  // 클래스 초기화 두루마리
-	"reset_stat":    {24_000, 0},  // 스탯 초기화 두루마리
-	"rename":        {20_000, 0},  // 닉네임 변경권
-	"bag_slot":      {6_000, 10},  // 배낭 확장권
-	"arena_pass":    {8_000, 0},   // 투기장 참가권
-	"char_slot":     {40_000, 2},  // 캐릭터 칸 확장 (계정당 둘까지)
-	"cos_gnome_hat": {20_000, 1},  // 꾸미기: 놈 고깔모자
-	"cos_star_cape": {20_000, 1},  // 꾸미기: 별빛 망토
-	"cos_halo":      {32_000, 1},  // 꾸미기: 잔향 고리
+	"egg_aurora":    {48_000, 3, "Aurora Egg (rare Echo not found in the wild)"}, // 오로라 알: 필드에 없는 특수 에코
+	"egg_gnome":     {48_000, 3, "Gnome Spirit Egg"},                             // 놈 정령의 알
+	"ticket":        {12_000, 0, "Gnotopia Entry Ticket"},                        // 그노트피아 입장권
+	"return_set":    {16_000, 0, "Return Spirit Stones x50"},                     // 귀환 정령석 50개 묶음
+	"seal_prism":    {12_000, 0, "Prism Seals x10 (higher seal chance)"},         // 프리즘 실 10장 (봉인 확률↑)
+	"bait_star":     {8_000, 0, "Stardust Bait x10"},                             // 별가루 미끼 10개
+	"dye_hair":      {10_000, 0, "Hair Dye"},                                     // 머리 염료
+	"dye_cloth":     {10_000, 0, "Outfit Dye"},                                   // 의상 염료
+	"reset_class":   {24_000, 0, "Class Reset Scroll"},                           // 클래스 초기화 두루마리
+	"reset_stat":    {24_000, 0, "Stat Reset Scroll"},                            // 스탯 초기화 두루마리
+	"rename":        {20_000, 0, "Rename Ticket"},                                // 닉네임 변경권
+	"socket_awl":    {6_000, 0, "Socket Awl (adds a socket)"},                    // 소켓 송곳 (소켓 0칸 장비에 한 칸)
+	"bag_slot":      {6_000, 10, "Bag Expansion"},                                // 배낭 확장권
+	"arena_pass":    {8_000, 0, "Arena Pass"},                                    // 투기장 참가권
+	"char_slot":     {40_000, 2, "Character Slot"},                               // 캐릭터 칸 확장 (계정당 둘까지)
+	"cos_gnome_hat": {20_000, 1, "Cosmetic: Gnome Hat"},                          // 꾸미기: 놈 고깔모자
+	"cos_star_cape": {20_000, 1, "Cosmetic: Starlight Cape"},                     // 꾸미기: 별빛 망토
+	"cos_halo":      {32_000, 1, "Cosmetic: Echo Halo"},                          // 꾸미기: 잔향 고리
 }
 
 // 예측 시간 창(초)
@@ -127,6 +145,21 @@ var (
 	wins      = map[string]int{}    // 주소 → 맞힌 횟수
 	price     = int64(InitPrice)    // 마지막으로 올라온 GNOT 시세 (마이크로 달러)
 	priceAt   int64                 // 그 시각 (unix, 0 = 배포 때 값 그대로)
+
+	// 아래는 Render(공개 통계)용. 게임은 읽지 않는다.
+	players   = map[string]bool{} // 한 번이라도 출석·구매·저장·장터·예측을 한 주소
+	streak    = map[string]int{}  // 주소 → 지금 연속 출석 일수
+	best      = map[string]int{}  // 주소 → 가장 긴 연속 출석
+	top       = []string{}        // best 순 상위 TopN 주소
+	checkins  int                 // 누적 출석
+	dayKey    string              // dayCount 가 세는 UTC 날짜
+	dayCount  int                 // 그날 출석 수
+	sales     int                 // 상점에서 팔린 개수
+	revenue   int64               // 상점 누적 매출 (ugnot, Withdraw 해도 줄지 않음)
+	openTotal int                 // 판매 중인 매물 수
+	trades    int                 // 장터 거래 수
+	volume    int64               // 장터 거래 금액 합 (ugnot)
+	openBets  int                 // 열린 예측 수
 )
 
 func init() {
@@ -148,11 +181,63 @@ func cost(name string) int64 {
 }
 
 func attend(addr, day string) error {
-	if lastDay[addr] == day {
+	prev := lastDay[addr]
+	if prev == day {
 		return ErrAttended
 	}
+	if prev != "" && prev == dayBefore(day) {
+		streak[addr]++
+	} else {
+		streak[addr] = 1
+	}
+	if streak[addr] > best[addr] {
+		best[addr] = streak[addr]
+		rank(addr)
+	}
 	lastDay[addr] = day
+	if dayKey != day {
+		dayKey, dayCount = day, 0
+	}
+	dayCount++
+	checkins++
+	players[addr] = true
 	return nil
+}
+
+func dayBefore(day string) string {
+	t, err := time.Parse("2006-01-02", day)
+	if err != nil {
+		return ""
+	}
+	return t.AddDate(0, 0, -1).Format("2006-01-02")
+}
+
+// rank: best 가 늘어난 주소를 상위 TopN 표에 올림 (같으면 먼저 온 쪽이 위)
+func rank(addr string) {
+	i := len(top)
+	for k, a := range top {
+		if a == addr {
+			i = k
+		}
+	}
+	if i == len(top) {
+		top = append(top, addr)
+	}
+	for i > 0 && best[top[i-1]] < best[top[i]] {
+		top[i-1], top[i] = top[i], top[i-1]
+		i--
+	}
+	if len(top) > TopN {
+		top = top[:TopN]
+	}
+}
+
+// liveStreak: 어제나 오늘 출석했으면 지금 연속 일수, 아니면 끊김(0)
+func liveStreak(addr, day string) int {
+	if d := lastDay[addr]; d == day || d == dayBefore(day) {
+		return streak[addr]
+	}
+	return 0
 }
 
 // buy: paid 는 함께 보낸 ugnot. 남는 돈(돌려줄 것)을 돌려줌
@@ -174,6 +259,9 @@ func buy(addr, name string, n int, paid int64) (int64, error) {
 	}
 	bought[k] += n
 	income += total
+	sales += n
+	revenue += total
+	players[addr] = true
 	return paid - total, nil
 }
 
@@ -181,6 +269,7 @@ func save(addr, data string, now int64) error {
 	if data == "" || len(data) > MaxSave {
 		return ErrSaveSize
 	}
+	players[addr] = true
 	saves[addr] = data
 	savedAt[addr] = now
 	return nil
@@ -223,6 +312,8 @@ func list(addr, item string, n int, p int64) (int, error) {
 	}
 	listings = append(listings, listing{seller: addr, item: item, n: n, price: p})
 	openCount[addr]++
+	openTotal++
+	players[addr] = true
 	return len(listings), nil
 }
 
@@ -242,6 +333,10 @@ func buyListing(addr string, id int, paid int64) (string, error) {
 	l.state = 1
 	listings[id-1] = l
 	openCount[l.seller]--
+	openTotal--
+	trades++
+	volume += l.price
+	players[addr] = true
 	return l.seller, nil
 }
 
@@ -256,6 +351,7 @@ func unlist(addr string, id int) error {
 	l.state = 2
 	listings[id-1] = l
 	openCount[addr]--
+	openTotal--
 	return nil
 }
 
@@ -293,6 +389,8 @@ func placeBet(addr string, window int, up bool, stake int64, now int64) (int, er
 	reserved += net
 	held += net
 	betSeq++
+	openBets++
+	players[addr] = true
 	bets[addr] = append(bets[addr], bet{betSeq, window, up, price, now, net, fee})
 	return betSeq, nil
 }
@@ -321,6 +419,7 @@ func settle(addr string, id int, now int64) (int, int64, error) {
 	}
 	reserved -= b.net
 	held -= b.net
+	openBets--
 	switch {
 	case priceAt < end: // 시세가 끝내 안 옴: 수수료까지 돌려줌
 		pool += b.net - b.fee
@@ -366,15 +465,17 @@ func pay(cur realm, to string, ugnot int64) {
 	}
 }
 
-// ---- 서명이 필요한 호출 ----
+// ---- 서명이 필요한 호출 (signed calls) ----
 
-// Attend: 하루 한 번 출석 (선물은 게임이 줌).
+// Attend records today's check-in (once per UTC day) and extends the caller's streak.
+// The game hands out the daily gift. 하루 한 번 출석.
 func Attend(cur realm) {
 	runtime.AssertOriginCall()
 	must(attend(caller(cur), today()))
 }
 
-// Buy: 함께 보낸 GNOT으로 상품 구매. 남는 돈은 보낸 지갑으로 돌려줌. 게임은 BoughtOf 를 읽어 가방에 넣는다.
+// Buy purchases n of a shop item with the GNOT sent along; change is refunded to the signer.
+// The game reads BoughtOf/Purchases and adds what is not delivered yet. 상품 구매.
 func Buy(cur realm, name string, n int) {
 	runtime.AssertOriginCall()
 	back, err := buy(caller(cur), name, n, sent())
@@ -382,26 +483,28 @@ func Buy(cur realm, name string, n int) {
 	pay(cur, signer(cur), back)
 }
 
-// SaveGame: 게임 저장을 이 계정에 올림 (덮어씀).
+// SaveGame stores the caller's game save (overwrites, max 48,000 chars). 게임 저장.
 func SaveGame(cur realm, data string) {
 	runtime.AssertOriginCall()
 	must(save(caller(cur), data, time.Now().Unix()))
 }
 
-// Delegate: 휴대폰 열쇠를 내 대리로 등록. 함께 보낸 GNOT은 휴대폰 지갑으로 넘겨 수수료로 쓰게 함.
+// Delegate registers a phone key that may act for the caller's account.
+// GNOT sent along is forwarded to the phone key to pay its gas. 휴대폰 열쇠를 대리로 등록.
 func Delegate(cur realm, phone string) {
 	runtime.AssertOriginCall()
 	must(delegate(signer(cur), phone))
 	pay(cur, phone, sent())
 }
 
-// Undelegate: 대리 등록을 지움.
+// Undelegate removes a phone key registered by the caller. 대리 등록을 지움.
 func Undelegate(cur realm, phone string) {
 	runtime.AssertOriginCall()
 	must(undelegate(signer(cur), phone))
 }
 
-// List: 게임 아이템 n개를 price ugnot 에 장터에 내놓음. 매물 번호를 돌려줌.
+// List puts n of an in-game item on the market for price ugnot and returns the listing id.
+// The item itself stays in the game save until someone buys it. 장터에 내놓음.
 func List(cur realm, item string, n int, price int64) int {
 	runtime.AssertOriginCall()
 	id, err := list(caller(cur), item, n, price)
@@ -409,7 +512,7 @@ func List(cur realm, item string, n int, price int64) int {
 	return id
 }
 
-// BuyListing: 매물 값을 꼭 맞게 보내면 그 GNOT이 판 사람에게 가고 매물이 닫힘.
+// BuyListing buys listing id. Send exactly its price; the GNOT goes straight to the seller. 매물 사기.
 func BuyListing(cur realm, id int) {
 	runtime.AssertOriginCall()
 	paid := sent()
@@ -418,19 +521,20 @@ func BuyListing(cur realm, id int) {
 	pay(cur, seller, paid)
 }
 
-// Unlist: 내 매물을 거둠.
+// Unlist cancels one of the caller's open listings. 내 매물을 거둠.
 func Unlist(cur realm, id int) {
 	runtime.AssertOriginCall()
 	must(unlist(caller(cur), id))
 }
 
-// PostPrice: 관리자·시세 계정이 GNOT 시세(마이크로 달러)를 올림. 상점 값과 예측 판정의 기준.
+// PostPrice (admin or poster only) posts the GNOT price in micro-USD.
+// It sets shop prices and decides predictions. 시세 올리기.
 func PostPrice(cur realm, micro int64) {
 	runtime.AssertOriginCall()
 	must(postPrice(signer(cur), micro, time.Now().Unix()))
 }
 
-// SetPoster: 관리자가 시세 계정을 바꿈.
+// SetPoster (admin only) changes the price-feed account. 시세 계정 바꾸기.
 func SetPoster(cur realm, addr string) {
 	runtime.AssertOriginCall()
 	if signer(cur) != admin {
@@ -439,7 +543,7 @@ func SetPoster(cur realm, addr string) {
 	poster = addr
 }
 
-// Withdraw: 관리자가 상점 수입을 꺼냄 (리워드 풀·걸린 돈은 못 꺼냄).
+// Withdraw (admin only) takes out shop income. The reward pool and open stakes cannot be withdrawn. 상점 수입 꺼내기.
 func Withdraw(cur realm, ugnot int64) {
 	runtime.AssertOriginCall()
 	if signer(cur) != admin {
@@ -452,7 +556,7 @@ func Withdraw(cur realm, ugnot int64) {
 	pay(cur, admin, ugnot)
 }
 
-// Deposit: 함께 보낸 GNOT을 예측 리워드 풀에 맡김 (누구나, 보통 개발자).
+// Deposit adds the GNOT sent along to the prediction reward pool (anyone may fund it). 리워드 풀에 맡김.
 func Deposit(cur realm) {
 	runtime.AssertOriginCall()
 	s := sent()
@@ -462,7 +566,8 @@ func Deposit(cur realm) {
 	pool += s
 }
 
-// Predict: 함께 보낸 GNOT을 걸고 GNOT 시세가 window 초 뒤 오를지(up) 내릴지 맞히기. 예측 번호를 돌려줌.
+// Predict stakes the GNOT sent along (0.1–10 GNOT, 5% fee to the pool) on whether the GNOT price
+// is higher (up=true) or lower after window seconds. Returns the prediction id. 예측 걸기.
 func Predict(cur realm, window int, up bool) int {
 	runtime.AssertOriginCall()
 	id, err := placeBet(caller(cur), window, up, sent(), time.Now().Unix())
@@ -470,7 +575,8 @@ func Predict(cur realm, window int, up bool) int {
 	return id
 }
 
-// Settle: 내 예측(id)을 판정하고 돌려줄 GNOT을 보냄. 1 맞힘 · 0 틀림 · 2 같은 값 · 3 시세가 안 와서 환불.
+// Settle resolves prediction id and pays out: 1 won (2x net stake) · 0 lost · 2 same price (stake back)
+// · 3 no new price in time (full refund). 예측 판정.
 func Settle(cur realm, id int) int {
 	runtime.AssertOriginCall()
 	r, back, err := settle(caller(cur), id, time.Now().Unix())
@@ -479,7 +585,7 @@ func Settle(cur realm, id int) int {
 	return r
 }
 
-// ---- 읽기 전용 (vm/qeval) ----
+// ---- 읽기 전용 (read-only, vm/qeval) ----
 
 func AttendedToday(addr string) bool { return lastDay[addr] == today() }
 func BoughtOf(addr, name string) int { return bought[addr+"|"+name] }
@@ -490,10 +596,15 @@ func Price() int64                   { return price }
 func PriceAt() int64                 { return priceAt }
 func WinsOf(addr string) int         { return wins[addr] }
 
-// PriceOf: 상품 한 개의 지금 GNOT 값 (ugnot, 없는 상품이면 -1).
+// StreakOf returns "current best" check-in streak days for addr.
+func StreakOf(addr string) string {
+	return strconv.Itoa(liveStreak(addr, today())) + " " + strconv.Itoa(best[addr])
+}
+
+// PriceOf returns the current GNOT price of one shop item in ugnot (-1 if unknown).
 func PriceOf(name string) int64 { return cost(name) }
 
-// Prices: 모든 상품의 지금 값 "상품:ugnot,상품:ugnot".
+// Prices returns all shop prices as "item:ugnot,item:ugnot".
 func Prices() string {
 	var parts []string
 	for name := range catalog {
@@ -502,12 +613,12 @@ func Prices() string {
 	return strings.Join(parts, ",")
 }
 
-// Account: 게임이 한 번에 읽는 요약 "출석 저장시각 맞힌수".
+// Account returns the summary the game reads at once: "attendedToday savedAt wins".
 func Account(addr string) string {
 	return strconv.FormatBool(lastDay[addr] == today()) + " " + strconv.FormatInt(savedAt[addr], 10) + " " + strconv.Itoa(wins[addr])
 }
 
-// Purchases: 이 계정이 산 것 전부 "상품:수,상품:수".
+// Purchases returns everything addr bought: "item:n,item:n".
 func Purchases(addr string) string {
 	var parts []string
 	for name := range catalog {
@@ -518,7 +629,7 @@ func Purchases(addr string) string {
 	return strings.Join(parts, ",")
 }
 
-// Market: 판매 중인 매물 (최신 MarketPage 개) "번호|아이템|수|값(ugnot)|판 사람|상태|산 사람;…".
+// Market returns the newest MarketPage open listings: "id|item|n|ugnot|seller|state|buyer;…".
 func Market() string {
 	var parts []string
 	for i := len(listings) - 1; i >= 0 && len(parts) < MarketPage; i-- {
@@ -529,7 +640,7 @@ func Market() string {
 	return strings.Join(parts, ";")
 }
 
-// Mine: 이 계정이 내놓았거나 산 매물 전부 (같은 꼴).
+// Mine returns every listing addr sold or bought (same format as Market).
 func Mine(addr string) string {
 	var parts []string
 	for i, l := range listings {
@@ -540,7 +651,7 @@ func Mine(addr string) string {
 	return strings.Join(parts, ";")
 }
 
-// Bets: 열린 예측 "번호 창 방향 시세 시각 건몫;…" (없으면 "").
+// Bets returns addr's open predictions: "id window up price at net;…".
 func Bets(addr string) string {
 	var parts []string
 	for _, b := range bets[addr] {
@@ -549,21 +660,194 @@ func Bets(addr string) string {
 	return strings.Join(parts, ";")
 }
 
-// Pool: 예측 리워드 풀 "남은 풀 떼어 둔 몫 수수료(만분율)" (ugnot).
+// Pool returns "pool reserved feeBP" (ugnot) for the prediction reward pool.
 func Pool() string {
 	return strconv.FormatInt(pool, 10) + " " + strconv.FormatInt(reserved, 10) + " " + strconv.Itoa(FeeBP)
 }
 
-// NeedPrice: 시세 올리는 프로그램이 읽음. 새 시세를 기다리는 예측이 있으면 1 이상.
+// NeedPrice is read by the price poster: >0 means a prediction is waiting for a newer price.
 func NeedPrice() int64 { return needPrice(time.Now().Unix()) }
 
-// Now: 체인 시각 (unix). 게임이 남은 시간을 셈할 때 씀.
+// Now returns chain time (unix). The game uses it for countdowns.
 func Now() int64 { return time.Now().Unix() }
 
+// ---- gnoweb 화면 (Render) ----
+
+// Render shows the public page. Paths: "" home · "market" · "shop" · "players" · "prediction".
 func Render(path string) string {
-	return "# Echo Sealer — echoshop\n\n해커톤 데모 전용 · 테스트넷 전용 · 값은 GNOT으로 치르고, 상점 값은 달러 기준을 GNOT 시세로 바꿔 셈함\n\n" +
-		"- 장터 매물 수(누적): " + strconv.Itoa(len(listings)) + "\n" +
-		"- GNOT 시세(마이크로 달러): " + strconv.FormatInt(price, 10) + "\n" +
-		"- 예측 리워드 풀(ugnot): " + strconv.FormatInt(pool, 10) + "\n" +
-		"- 그노트피아 입장권 값(ugnot): " + strconv.FormatInt(cost("ticket"), 10) + "\n"
+	base := strings.TrimPrefix(unsafe.CurrentRealm().PkgPath(), "gno.land")
+	day := today()
+	var body string
+	switch path {
+	case "":
+		body = renderHome(base, day)
+	case "market":
+		body = renderMarket(base, 30, 20)
+	case "shop":
+		body = renderShop(base)
+	case "players":
+		body = renderPlayers(day)
+	case "prediction":
+		body = renderPrediction(base)
+	default:
+		body = "## Page not found\n\nTry one of the pages above.\n"
+	}
+	nav := "[Home](" + base + ") · [Market](" + base + ":market) · [Shop](" + base + ":shop) · [Players](" + base + ":players) · [Prediction](" + base + ":prediction) · [Source](" + base + "$source)\n\n"
+	return "# Echo Sealer: The First Seal\n\n" + nav + body +
+		"\n---\n\n[Play the game](" + PlayURL + ") · [GitHub](" + RepoURL + ") · Times are chain time, UTC.\n"
 }
+
+func renderHome(base, day string) string {
+	checkToday := 0
+	if dayKey == day {
+		checkToday = dayCount
+	}
+	s := "*A 2D monster-sealing RPG you play in the browser (Godot 4). This realm is the game's on-chain layer: " +
+		"daily check-ins, the G-Shop, a player market, cloud saves, phone keys and a GNOT price prediction stall.*\n\n" +
+		"*브라우저에서 하는 몬스터 봉인 RPG 「에코 실러」의 체인 부분입니다.*\n\n" +
+		"**[▶ Play Echo Sealer](" + PlayURL + ")** · [Source code on GitHub](" + RepoURL + ")\n\n" +
+		"## Live stats\n\n| | |\n|---|---|\n" +
+		"| Players | " + strconv.Itoa(len(players)) + " |\n" +
+		"| Check-ins today (UTC " + day + ") | " + strconv.Itoa(checkToday) + " |\n" +
+		"| Check-ins total | " + strconv.Itoa(checkins) + " |\n" +
+		"| Cloud saves | " + strconv.Itoa(len(saves)) + " |\n" +
+		"| Shop items sold | " + strconv.Itoa(sales) + " (" + gnot(revenue) + ") |\n" +
+		"| Market: open listings | " + strconv.Itoa(openTotal) + " |\n" +
+		"| Market: trades | " + strconv.Itoa(trades) + " (" + gnot(volume) + " volume) |\n" +
+		"| GNOT price feed | " + usd(price) + " · " + when(priceAt) + " |\n" +
+		"| Prediction reward pool | " + gnot(pool) + " (open predictions: " + strconv.Itoa(openBets) + ") |\n\n" +
+		"## Top check-in streaks\n\n" + streakTable(5, day) +
+		renderMarket(base, 5, 5) +
+		"## Try it on chain\n\nThese links open the gnoweb call page; sign with your wallet (Adena) or copy the gnokey command.\n\n" +
+		"- [Attend](" + base + "$help&func=Attend): daily check-in, builds your streak\n" +
+		"- [Buy a Gnotopia ticket](" + base + "$help&func=Buy&name=ticket&n=1): send " + gnot(cost("ticket")) + " (change is refunded) — see [all items](" + base + ":shop)\n" +
+		"- [Predict UP in 60s](" + base + "$help&func=Predict&window=60&up=true): send 0.1–10 GNOT — see [prediction](" + base + ":prediction)\n" +
+		"- [Fund the reward pool](" + base + "$help&func=Deposit): send any amount of GNOT\n\n" +
+		"## How it works\n\n" +
+		"- The game reads this realm with `vm/qeval` (no wallet needed) and every write is signed by the player in Adena.\n" +
+		"- Prices, purchase counts, saves and prediction results are decided here. Values and dates sent by the client are never trusted.\n" +
+		"- Shop prices are set in USD and converted with the posted GNOT price. Market payments go straight from buyer to seller.\n" +
+		"- Items and Echoes themselves live in the game save; the chain keeps who listed, bought and paid what.\n"
+	return s
+}
+
+func renderMarket(base string, nOpen, nTrades int) string {
+	s := "## Market: newest open listings\n\n"
+	rows := ""
+	got := 0
+	for i := len(listings) - 1; i >= 0 && i >= len(listings)-ScanCap && got < nOpen; i-- {
+		l := listings[i]
+		if l.state == 0 {
+			id := strconv.Itoa(i + 1)
+			rows += "| " + id + " | " + safe(l.item) + " | " + strconv.Itoa(l.n) + " | " + gnot(l.price) + " | " + short(l.seller) + " | [Buy](" + base + "$help&func=BuyListing&id=" + id + ") |\n"
+			got++
+		}
+	}
+	if rows == "" {
+		s += "No open listings right now.\n\n"
+	} else {
+		s += "| # | Item | Qty | Price | Seller | |\n|---|---|---|---|---|---|\n" + rows + "\nTo buy, send exactly the listed price.\n\n"
+	}
+	s += "## Market: recent trades\n\n"
+	rows = ""
+	got = 0
+	for i := len(listings) - 1; i >= 0 && i >= len(listings)-ScanCap && got < nTrades; i-- {
+		l := listings[i]
+		if l.state == 1 {
+			rows += "| " + strconv.Itoa(i+1) + " | " + safe(l.item) + " | " + strconv.Itoa(l.n) + " | " + gnot(l.price) + " | " + short(l.seller) + " | " + short(l.buyer) + " |\n"
+			got++
+		}
+	}
+	if rows == "" {
+		return s + "No trades yet.\n\n"
+	}
+	return s + "| # | Item | Qty | Price | Seller | Buyer |\n|---|---|---|---|---|---|\n" + rows + "\n"
+}
+
+func renderShop(base string) string {
+	s := "## G-Shop\n\nPrices are set in USD and paid in GNOT at the posted price (" + usd(price) + " per GNOT), rounded up to 0.01 GNOT. " +
+		"Send at least the price with Buy; the change comes back.\n\n| Item | Code | USD | GNOT now | Limit per account | |\n|---|---|---|---|---|---|\n"
+	for _, name := range shopOrder {
+		it := catalog[name]
+		lim := "—"
+		if it.limit > 0 {
+			lim = strconv.Itoa(it.limit)
+		}
+		s += "| " + it.label + " | `" + name + "` | " + usd(it.usd) + " | " + gnot(cost(name)) + " | " + lim + " | [Buy](" + base + "$help&func=Buy&name=" + name + "&n=1) |\n"
+	}
+	return s + "\nSold so far: " + strconv.Itoa(sales) + " items for " + gnot(revenue) + ".\n"
+}
+
+func renderPlayers(day string) string {
+	return "## Players\n\n" + strconv.Itoa(len(players)) + " players · " + strconv.Itoa(checkins) + " check-ins in total.\n\n" +
+		"## Check-in streak leaderboard\n\nBest streak of daily check-ins (UTC days in a row). A streak breaks if you skip a day.\n\n" +
+		streakTable(TopN, day)
+}
+
+func streakTable(n int, day string) string {
+	if len(top) == 0 {
+		return "No check-ins yet. Be the first: call `Attend`.\n\n"
+	}
+	s := "| Rank | Player | Best streak | Current streak | Last check-in | Prediction wins |\n|---|---|---|---|---|---|\n"
+	for i, a := range top {
+		if i >= n {
+			break
+		}
+		s += "| " + strconv.Itoa(i+1) + " | " + short(a) + " | " + strconv.Itoa(best[a]) + " | " + strconv.Itoa(liveStreak(a, day)) + " | " + lastDay[a] + " | " + strconv.Itoa(wins[a]) + " |\n"
+	}
+	return s + "\n"
+}
+
+func renderPrediction(base string) string {
+	s := "## GNOT price prediction\n\nStake 0.1–10 GNOT on whether the GNOT price will be higher (UP) or lower (DOWN) after a time window. " +
+		"5% of the stake goes to the reward pool; a correct call pays back twice the rest. Same price returns the stake, " +
+		"and if no new price is posted within " + strconv.Itoa(Grace/60) + " minutes after the window, everything is refunded.\n\n" +
+		"| | |\n|---|---|\n" +
+		"| Current price | " + usd(price) + " per GNOT |\n" +
+		"| Posted | " + when(priceAt) + " |\n" +
+		"| Reward pool (free) | " + gnot(pool) + " |\n" +
+		"| Reserved for open predictions | " + gnot(reserved) + " |\n" +
+		"| Stakes held | " + gnot(held) + " |\n" +
+		"| Open predictions | " + strconv.Itoa(openBets) + " |\n" +
+		"| Predictions placed (all time) | " + strconv.Itoa(betSeq) + " |\n"
+	if w := needPrice(time.Now().Unix()); w > 0 {
+		s += "| Waiting for a new price since | " + when(w) + " |\n"
+	}
+	return s + "\nWindows: 30s, 1m, 3m, 5m, 15m, 30m, 1h, 24h (`window` in seconds).\n\n" +
+		"- [Predict UP in 60s](" + base + "$help&func=Predict&window=60&up=true) · [Predict DOWN in 60s](" + base + "$help&func=Predict&window=60&up=false)\n" +
+		"- [Settle a prediction](" + base + "$help&func=Settle) (needs its id)\n" +
+		"- [Fund the reward pool](" + base + "$help&func=Deposit)\n"
+}
+
+// dec: 백만 분의 1 단위 정수를 소수로 ("1.25", "0.037754")
+func dec(v int64) string {
+	neg := ""
+	if v < 0 {
+		neg, v = "-", -v
+	}
+	s := neg + strconv.FormatInt(v/1_000_000, 10)
+	if f := v % 1_000_000; f > 0 {
+		s += "." + strings.TrimRight(strconv.FormatInt(f+1_000_000, 10)[1:], "0")
+	}
+	return s
+}
+
+func gnot(u int64) string { return dec(u) + " GNOT" }
+func usd(m int64) string  { return "$" + dec(m) }
+
+func when(t int64) string {
+	if t == 0 {
+		return "initial value set at deploy"
+	}
+	return time.Unix(t, 0).UTC().Format("2006-01-02 15:04 UTC")
+}
+
+func short(a string) string {
+	if len(a) < 14 {
+		return "`" + a + "`"
+	}
+	return "`" + a[:8] + "…" + a[len(a)-4:] + "`"
+}
+
+// safe: 플레이어가 지은 아이템 이름을 코드 칸에 넣어 마크다운으로 안 풀리게 ("|" 는 list 가 이미 막음)
+func safe(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" }
