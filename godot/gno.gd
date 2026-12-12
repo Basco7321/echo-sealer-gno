@@ -1,5 +1,5 @@
 extends RefCounted
-# Gno.land 다리: 브라우저의 Adena 지갑과 echoshop realm(gno/echoshop)을 잇는다. 테스트넷 전용 (메인넷은 거절).
+# Gno.land 다리: 브라우저의 Adena 지갑과 echoshop realm(gno/echoshop)을 잇는다. 메인넷(gnoland-1) 전용, 다른 네트워크는 서명 전에 막음.
 # 읽기는 RPC(vm/qeval), 쓰기는 지갑 서명(DoContract). 브라우저 일은 끝날 때까지 기다렸다가 {"ok": bool, ...} 로 돌려줌.
 # 검사에서는 mock 에 함수를 넣어 체인 없이 돌림: mock.call(op, args) -> Dictionary
 
@@ -9,6 +9,7 @@ static var mock := Callable()
 static var addr := ""          # 연결된 지갑 주소
 static var chain := ""         # 지갑의 네트워크
 static var realm_path := ""    # 설정에서 바꾼 realm 경로 (비면 C.GNO.realm)
+static var ledger_path := ""   # 봉인 장부 realm 경로 (비면 C.GNO_LEDGER, 검사에서 넣음)
 static var mock_phone := false # 검사: 지갑 없는 휴대폰 흉내
 static var signer := ""        # 서명하는 주소 (Adena 면 addr 과 같고, 휴대폰이면 폰 열쇠 주소)
 static var local := false      # 폰 열쇠로 직접 서명 중 (PC 지갑이 Delegate 로 대리 등록해 준 휴대폰)
@@ -55,6 +56,42 @@ static func on_web() -> bool:
 
 static func realm() -> String:
 	return realm_path if realm_path != "" else str(C.GNO.realm)
+
+
+static func ledger() -> String:   # 봉인 장부 realm (gno/sealledger). 비면 봉인 기록·첫 번째 봉인사 기능을 숨김
+	return ledger_path if ledger_path != "" else str(C.GNO_LEDGER)
+
+
+static func ledger_ready() -> bool:   # 봉인을 기록할 수 있나: 장부가 있고 Adena 지갑이 이어져 있음 (폰 열쇠는 주소가 따로라 뺌)
+	return ledger() != "" and addr != "" and not local and has_wallet()
+
+
+static func species_id(sp: String) -> String:   # 장부의 종 id = 그림 id (그림 id 가 갈기사자와 같은 레갈리온만 따로). species.gno 와 같아야 함
+	return "regalion" if sp == "레갈리온" else str(C.SPECIES_ART.get(sp, {}).get("id", ""))
+
+
+# 그 종의 첫 번째 봉인사 주소 ("" = 아직 없음, 못 읽으면 {"ok": false})
+static func first_sealer(tree: SceneTree, sp: String) -> Dictionary:
+	var r: Dictionary = await query(tree, "FirstSealer(%s)" % q(species_id(sp)), ledger())
+	if r.get("ok", false):
+		r["addr"] = str(value(str(r.v))).get_slice(" ", 0)
+	return r
+
+
+# 봉인 기록 한 번 (서명 1회). 기록 전에 주인이 없던 종이 내 주소로 바뀌었으면 first = true
+static func record_seal(tree: SceneTree, sp: String, lv: int, place: String) -> Dictionary:
+	var id := species_id(sp)
+	if id == "":
+		return {"ok": false, "err": "unknown species"}
+	var tag := RegEx.new()
+	tag.compile("^[a-z0-9_]{1,32}$")   # 장부가 받는 장소 id 꼴 (아니면 빈칸으로)
+	var before: Dictionary = await first_sealer(tree, sp)
+	var r: Dictionary = await tx(tree, "Seal", [id, lv, place if tag.search(place) else ""], "", ledger())
+	if not r.get("ok", false):
+		return r
+	var after: Dictionary = await first_sealer(tree, sp)
+	r["first"] = before.get("ok", false) and str(before.get("addr", "")) == "" and str(after.get("addr", "")) == addr
+	return r
 
 
 static func usable() -> bool:   # 지갑 기능을 쓸 수 있는 환경인가 (브라우저이거나 검사 중)
@@ -132,9 +169,9 @@ static func why_not() -> String:
 	if not on_web():
 		return "지갑 연결은 웹 브라우저(PC 크롬 + Adena 지갑)에서만 됩니다."
 	if realm() == "" and not has_wallet():   # 휴대폰 잇기는 realm 이 있어야 함
-		return "이 브라우저에는 Adena 지갑이 없어요. 휴대폰 잇기는 상점 realm 이 테스트넷에 배포된 뒤에 열립니다. (지갑 없이도 게임은 끝까지 됩니다)"
+		return "이 브라우저에는 Adena 지갑이 없어요. 휴대폰 잇기는 상점 realm 이 메인넷에 열린 뒤에 됩니다. (지갑 없이도 게임은 끝까지 됩니다)"
 	if realm() == "":
-		return "상점 realm이 아직 테스트넷에 배포되지 않았습니다. (배포 뒤 경로를 넣으면 켜집니다)"
+		return "상점 realm이 아직 메인넷에 열리지 않았습니다. (배포 뒤 경로를 넣으면 켜집니다)"
 	return ""
 
 
@@ -175,6 +212,12 @@ static func err_text(e: String) -> String:
 		return "오늘은 이미 출석했습니다."
 	if e.contains("limit reached"):
 		return "이 지갑으로는 더 살 수 없습니다."
+	if e.contains("one record per block"):
+		return "방금 기록했어요. 잠시 뒤 다시 해 주세요."
+	if e.contains("unknown species"):
+		return "봉인 장부에 없는 에코예요."
+	if e.contains("record limit"):
+		return "이 지갑으로는 더 기록할 수 없어요."
 	return "실패: " + e.left(80)
 
 
@@ -207,8 +250,6 @@ static func _op(tree: SceneTree, op: String, args: Array) -> Dictionary:
 static func connect_wallet(tree: SceneTree) -> Dictionary:
 	var r: Dictionary = await _op(tree, "connect", [])
 	if r.get("ok", false):
-		if str(r.get("chain", "")) == "gnoland-1":
-			return {"ok": false, "err": "MAINNET"}
 		addr = str(r.addr)
 		signer = addr
 		local = false
@@ -217,21 +258,24 @@ static func connect_wallet(tree: SceneTree) -> Dictionary:
 
 
 # 읽기: 식 하나 (예: 'BalanceOf("g1…")'). 결과 v 는 '(123 int)' 꼴 그대로
-static func query(tree: SceneTree, expr: String) -> Dictionary:
-	if realm() == "" and not mock.is_valid():
+# at: 다른 realm (봉인 장부는 ledger()). 비면 상점 realm
+static func query(tree: SceneTree, expr: String, at := "") -> Dictionary:
+	var rp := at if at != "" else realm()
+	if rp == "" and not mock.is_valid():
 		return {"ok": false, "err": "NO_REALM"}
-	return await _op(tree, "q", [realm(), expr])
+	return await _op(tree, "q", [rp, expr])
 
 
 # 쓰기: 지갑이 서명 창을 띄움
-static func tx(tree: SceneTree, fn: String, args := [], send := "") -> Dictionary:
+static func tx(tree: SceneTree, fn: String, args := [], send := "", at := "") -> Dictionary:
+	var rp := at if at != "" else realm()
 	if addr == "":
 		return {"ok": false, "err": "NO_WALLET"}
 	if chain != "" and chain != str(C.GNO.chain) and not mock.is_valid():
-		return {"ok": false, "err": "MAINNET" if chain == "gnoland-1" else "CHAIN"}
-	if realm() == "" and not mock.is_valid():
+		return {"ok": false, "err": "CHAIN"}
+	if rp == "" and not mock.is_valid():
 		return {"ok": false, "err": "NO_REALM"}
-	return await _op(tree, "tx", [signer if signer != "" else addr, realm(), fn, args.map(func(a): return str(a)), send, local])
+	return await _op(tree, "tx", [signer if signer != "" else addr, rp, fn, args.map(func(a): return str(a)), send, local])
 
 
 static func price(tree: SceneTree) -> Dictionary:   # GNOT 시세 (공개 시세 API, 지갑 없이도 됨)
