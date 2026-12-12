@@ -1,4 +1,4 @@
-package echoshop
+package echoshop2
 
 import (
 	"strings"
