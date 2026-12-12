@@ -7,9 +7,10 @@ Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built wit
 This repository holds **only the Gno.land part of the game**: the two realms (smart contracts), their tests, and the code that connects the game to it. The rest of the game is closed source because we plan a commercial release. Art, audio, maps and other game code are not included.
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
-- **Demo video:** *(link added at submission)*
+- **Demo video (gameplay, 2:55):** https://youtu.be/vn6vfF8V3zM (the on-chain seal is at 0:15)
+- **World intro video:** https://youtu.be/SapqnSIAsQA
 - **Mainnet (gnoland-1), seal ledger:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger)
-- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop)
+- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) (deployed, waiting for the GPAS check)
 - Earlier testnet copy (onyx-1): `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
 
 ## The First Seal (sealledger realm)
