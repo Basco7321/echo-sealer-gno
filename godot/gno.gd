@@ -30,7 +30,7 @@ s.done(id,{ok:true,addr:a.data.address,chain:a.data.chainId||''})}catch(x){s.fai
 q:function(id,realm,expr){var s=this;(async function(){var ctl=new AbortController(),tm=setTimeout(function(){ctl.abort()},9000);try{
 var r=await fetch(s.rpc+'/abci_query?path=%22vm%2Fqeval%22&data=0x'+s.hex(realm+'.'+expr),{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
 var j=await r.json();var rb=j.result&&j.result.response&&j.result.response.ResponseBase;if(!rb)throw Error('BAD_RESPONSE');
-if(rb.Error){var t=JSON.stringify(rb.Error)+' '+(rb.Log||'');throw Error(/InvalidPackage|not available|invalid package/i.test(t)?'REALM_UNAVAILABLE':'VM_ERROR '+String(rb.Log||'').split('\\n')[0].slice(0,120))}
+if(rb.Error){var t=JSON.stringify(rb.Error)+' '+(rb.Log||'');throw Error(/InvalidPackage|InvalidPkgPath|package not found|not available|invalid package/i.test(t)?'REALM_UNAVAILABLE':'VM_ERROR '+String(rb.Log||'').split('\\n')[0].slice(0,120))}
 var v='';try{v=decodeURIComponent(escape(atob(rb.Data||''))).trim()}catch(e){}
 s.done(id,{ok:true,v:v})}catch(x){s.fail(id,x)}finally{clearTimeout(tm)}})()},
 bal:function(id,a){var s=this;(async function(){try{var r=await fetch(s.rpc+'/abci_query?path=%22bank%2Fbalances%2F'+a+'%22',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
@@ -195,7 +195,7 @@ static func err_text(e: String) -> String:
 	if e == "CHAIN":
 		return "지갑 네트워크를 %s(으)로 바꿔 주세요." % C.GNO.chain
 	if e == "REALM_UNAVAILABLE" or e == "NO_REALM":
-		return "이 네트워크에는 상점 realm이 아직 없습니다."
+		return "그노장터는 gno.land 심사(GPAS)가 끝나면 열려요. 조금만 기다려 주세요. (지갑 없이도 게임은 끝까지 됩니다)"
 	if e == "TIMEOUT":
 		return "응답이 없습니다. 잠시 뒤 다시 해 주세요."
 	if e.contains("own listing"):
