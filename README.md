@@ -13,7 +13,6 @@ This repository holds **only the Gno.land part of the game**: the two realms (sm
 - **World intro video:** https://youtu.be/SapqnSIAsQA
 - **Mainnet (gnoland-1), seal ledger:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger)
 - **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) (deployed and waiting in the GPAS review queue; the deploy transaction succeeded in [block 2225358](https://rpc.gno.land/block_results?height=2225358) · [GPAS status](https://gpas.gno.land/?path=gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop))
-- Earlier testnet copy (onyx-1): `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
 
 ## The First Seal (sealledger realm)
 
@@ -129,8 +128,6 @@ The seal ledger tests cover First Sealer order, repeat seals not counting twice,
 - Mainnet deployment link: https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger
 - Mainnet realm or package path: `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger` and `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`
 - Network: `gnoland-1` · RPC `https://rpc.gno.land`
-
-Earlier testnet copy (onyx-1, older shop version): `gno.land/r/g18qrtx2wz4q7pzaryu9ceesmh35wgrh05wczgcp/echoshop2`
 
 ## Roadmap
 
