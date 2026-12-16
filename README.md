@@ -2,7 +2,7 @@
 
 *Gnome Tavern Hackathon submission.*
 
-Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: **The First Seal**, a world-wide race to be the first wallet to seal each of the 99 Echo species, plus daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a small GNOT price prediction stall.
+Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: **The First Seal**, a world-wide race to be the first wallet to seal each of the 99 Echo species, plus daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a GNOT price prediction stall that runs on testnet only (the game client switches real-GNOT staking off on mainnet).
 
 What you can play today is **Season 1**: the first continent, about a month of play, in 5 languages (Korean, English, Japanese, Chinese, Spanish). The game is live and keeps growing: new continents, Echo species and bosses arrive season by season, and every new species opens a new First Seal race on chain.
 
@@ -10,9 +10,10 @@ This repository holds **only the Gno.land part of the game**: the two realms (sm
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
 - **Demo video (gameplay, 2:55):** https://youtu.be/vn6vfF8V3zM (the on-chain seal is at 0:15)
+- **Tests:** 19 test functions over both realms (`realm/sealledger`, `realm/echoshop`), all passing with `gno test` — see [Run the realm tests](#run-the-realm-tests)
 - **World intro video:** https://youtu.be/SapqnSIAsQA
 - **Mainnet (gnoland-1), seal ledger:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger)
-- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) (deployed and waiting in the GPAS review queue; the deploy transaction succeeded in [block 2225358](https://rpc.gno.land/block_results?height=2225358) · [GPAS status](https://gpas.gno.land/?path=gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop))
+- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) (GPAS review passed, live since 2026-12-15 00:05 UTC · [GPAS status](https://gpas.gno.land/?path=gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop))
 
 ## The First Seal (sealledger realm)
 
