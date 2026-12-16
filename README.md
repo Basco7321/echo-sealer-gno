@@ -83,7 +83,7 @@ What is stored where:
 | `BuyListing(id)` | Buys a listing. Send exactly its price. The GNOT goes straight to the seller; the realm keeps nothing. | Buyer, state = sold |
 | `Unlist(id)` | Seller cancels an open listing. | State = cancelled |
 | `Predict(window, up)` | Stakes 0.1–10 GNOT on the GNOT price being higher (`up=true`) or lower after `window` seconds (30s to 24h). 5% goes to the reward pool. Max 3 open per account. | Open prediction |
-| `Settle(id)` | Resolves a prediction on the newest price in the deployed v1; `echoshop2` (next version, in this repo) uses the first price posted after the window — see Known limits. Win pays 2× the net stake from the pool; same price returns the stake; no new price within 10 minutes after the window refunds everything. | Pool, win count |
+| `Settle(id)` | Resolves a prediction on the newest price in the deployed v1; `echoshop3` (next version, in this repo) uses the first price posted after the window — see Known limits. Win pays 2× the net stake from the pool; same price returns the stake; no new price within 10 minutes after the window refunds everything. | Pool, win count |
 | `Deposit()` | Adds the GNOT sent along to the reward pool. Anyone can fund it. | Pool |
 | `PostPrice(micro)` | Admin or poster account posts the GNOT price in micro-USD. | Price and its time |
 | `SetPoster(addr)` | Admin changes the price poster account. | Poster |
@@ -120,7 +120,7 @@ You need the `gno` CLI ([install guide](https://docs.gno.land/)).
 ```
 cd realm/sealledger && gno test -v .
 cd ../echoshop && gno test -v .
-cd ../echoshop2 && gno test -v .   # next version, deployed after judging
+cd ../echoshop3 && gno test -v .   # next version, deployed after judging
 ```
 
 The seal ledger tests cover First Sealer order, repeat seals not counting twice, unknown species, bad levels and tags, the one-write-per-block limit, boss clears and every `Render` page. The shop tests cover check-ins and streaks, USD-to-GNOT pricing, buying with change and limits, saves, the market (own listing, exact payment, cancel, open limit), phone delegation, predictions (fees, pool, win / lose / same / refund), signer handling in crossing calls, and every `Render` page.
@@ -134,7 +134,7 @@ The seal ledger tests cover First Sealer order, repeat seals not counting twice,
 ## Known limits (honest notes)
 
 - **The price feed is posted by hand.** `PostPrice` is called by the admin or one poster account; it is not an oracle. On mainnet it still holds the deploy-time price (2026-12-07, $0.037754).
-- **Prediction is a demo, testnet only in the game.** The game client turns real-GNOT staking off on mainnet, but the deployed mainnet realm still accepts a direct `Predict` call. Because the admin posts the price, the admin could steer results. The deployed mainnet v1 settles on the newest price, so a player could wait for a better one. The next version [`realm/echoshop2`](realm/echoshop2) fixes that: it settles on the first price posted after the window and refuses new predictions when the last price is older than 10 minutes (`TestPredictionUsesFirstPriceAfterWindow`). Deployed code cannot be edited, so `echoshop2` will be deployed and the game switched to it **after judging**; `realm/echoshop` stays byte-for-byte the deployed v1. With no new price posted, every mainnet prediction is refunded in full after the grace period.
+- **Prediction is a demo, testnet only in the game.** The game client turns real-GNOT staking off on mainnet, but the deployed mainnet realm still accepts a direct `Predict` call. Because the admin posts the price, the admin could steer results. The deployed mainnet v1 settles on the newest price, so a player could wait for a better one. The next version [`realm/echoshop3`](realm/echoshop3) fixes that: it settles on the first price posted after the window and refuses new predictions when the last price is older than 10 minutes (`TestPredictionUsesFirstPriceAfterWindow`). Deployed code cannot be edited, so `echoshop3` will be deployed and the game switched to it **after judging**; `realm/echoshop` stays byte-for-byte the deployed v1. With no new price posted, every mainnet prediction is refunded in full after the grace period.
 - **Market items live in the game save.** The realm records the listing and sends the GNOT straight to the seller; the item itself moves in the buyer's save file, not on chain.
 - **Usage so far is the team's own wallets.** The mainnet players, the one market trade and the First Seal records so far come from the two team wallets used for testing.
 - **Only the Gno code and the game's chain bridge (`godot/gno.gd`, `web/gnolocal`) are in this repository.** The rest of the game client is not public.

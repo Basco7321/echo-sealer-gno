@@ -1,4 +1,4 @@
-// Package echoshop2 (next version of echoshop: predictions settle on the first price after the window, no bets on a stale price) is the on-chain layer of "Echo Sealer: The First Seal",
+// Package echoshop3 (next version of echoshop: predictions settle on the first price after the window, no bets on a stale price) is the on-chain layer of "Echo Sealer: The First Seal",
 // a 2D monster-sealing RPG for the browser (Godot 4). Play: https://echosealer.itch.io/echo-sealer
 //
 // What lives here: daily check-ins (with streaks), the G-Shop (USD-pegged prices paid in GNOT),
