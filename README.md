@@ -2,7 +2,7 @@
 
 *Gnome Tavern Hackathon submission.*
 
-Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: **The First Seal**, a world-wide race to be the first wallet to seal each of the 99 Echo species, plus daily check-ins, a GNOT shop, a player-to-player market, cloud saves that follow your wallet, and a GNOT price prediction stall that runs on testnet only (the game client switches real-GNOT staking off on mainnet).
+Echo Sealer is a 2D monster-sealing RPG you play in the browser. It is built with Godot 4. You explore continents, seal wild creatures called **Echoes**, raise them, and fight with them. Gno.land is the game's online layer: **The First Seal**, a world-wide race to be the first wallet to seal each of the 99 Echo species, plus daily check-ins, a GNOT shop, a player-to-player market with escrow, and cloud saves that follow your wallet.
 
 What you can play today is **Season 1**: the first continent, about a month of play, in 5 languages (Korean, English, Japanese, Chinese, Spanish). The game is live and keeps growing: new continents, Echo species and bosses arrive season by season, and every new species opens a new First Seal race on chain.
 
@@ -10,10 +10,12 @@ This repository holds **only the Gno.land part of the game**: the two realms (sm
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
 - **Demo video (gameplay, 2:55):** https://youtu.be/vn6vfF8V3zM (the on-chain seal is at 0:15)
-- **Tests:** 19 test functions over both realms (`realm/sealledger`, `realm/echoshop`), all passing with `gno test` — see [Run the realm tests](#run-the-realm-tests)
+- **v2 realms (2026-12-17, after the judges' review; live once the mainnet deploy passes GPAS review):**
+  - [`sealledger2`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger2) — The First Seal with daily caps per wallet (60 seals, 15 new species, 3 boss clears a UTC day), a **48-hour challenge window** for every First Sealer and first clear (anyone `Challenge`s, the admin can `Void` inside the window with a public reason and the runner-up moves up), and team wallets marked `(team)` and kept out of the race.
+  - [`echoshop3`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop3) — **no price feed and no prediction stall**. Shop prices are fixed in GNOT. Market payments are **held in escrow**: the game calls `Confirm` after the item reaches the buyer's bag; otherwise the seller can `Claim` after 3 days, and the buyer can `Dispute` within those 3 days (the admin's `Resolve` refunds or pays out, reason on the page). The admin can withdraw shop income only, never escrow. Team wallets are marked and not counted in player stats.
+- **Old versions (deployed code cannot be changed or deleted):** [`sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger) and [`echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) stay on mainnet. The game no longer calls them. Do not `Deposit` into the old `echoshop`; its prediction stall is closed for good on our side.
+- **Tests and how to check:** `cd realm/<name> && gno test -v .` — see [Run the realm tests](#run-the-realm-tests). Attack cases are tests: one wallet trying to seal all 99 species in a day, a 4th boss clear in a day, a team wallet trying to take a First Seal, a voided First Sealer replaced by the runner-up, a double payout, claiming a disputed payment, a non-admin `Resolve`.
 - **World intro video:** https://youtu.be/SapqnSIAsQA
-- **Mainnet (gnoland-1), seal ledger:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger)
-- **Mainnet (gnoland-1), shop & market:** [`gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) (GPAS review passed, live since 2026-12-15 00:05 UTC · [GPAS status](https://gpas.gno.land/?path=gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop))
 
 ## The First Seal (sealledger realm)
 
@@ -63,7 +65,7 @@ The call links use gnoweb's `$help&func=...` page, so anyone can try `Attend`, `
 - **The realm decides.** Prices, purchase counts, saves and prediction results are computed on chain. The game never sends a price or a date that the realm trusts.
 - The web build signs on **mainnet (gnoland-1)** and refuses to sign on any other network.
 
-## Realm functions
+## Realm functions (v1 `sealledger` / `echoshop`; what v2 changes is listed at the top)
 
 What is stored where:
 
@@ -120,24 +122,26 @@ You need the `gno` CLI ([install guide](https://docs.gno.land/)).
 ```
 cd realm/sealledger && gno test -v .
 cd ../echoshop && gno test -v .
-cd ../echoshop3 && gno test -v .   # next version, deployed after judging
+cd ../sealledger2 && gno test -v .   # v2
+cd ../echoshop3 && gno test -v .     # v2
 ```
 
-The seal ledger tests cover First Sealer order, repeat seals not counting twice, unknown species, bad levels and tags, the one-write-per-block limit, boss clears and every `Render` page. The shop tests cover check-ins and streaks, USD-to-GNOT pricing, buying with change and limits, saves, the market (own listing, exact payment, cancel, open limit), phone delegation, predictions (fees, pool, win / lose / same / refund), signer handling in crossing calls, and every `Render` page.
+The seal ledger tests cover First Sealer order, repeat seals not counting twice, unknown species, bad levels and tags, the one-write-per-block limit, boss clears and every `Render` page. The v2 tests add daily caps, the challenge / void window and team wallets (`sealledger2/guard_test.gno`), and market escrow: confirm, claim after the hold, dispute and admin resolve (`echoshop3`). The v1 shop tests (`echoshop`) still cover the deployed v1 code, predictions included.
 
 ## Mainnet
 
-- Mainnet deployment link: https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger
-- Mainnet realm or package path: `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger` and `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop`
+- Mainnet deployment link: https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger2
+- Mainnet realm paths (v2): `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger2` and `gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop3`
+- Old (v1, no longer used by the game): `…/sealledger`, `…/echoshop`
 - Network: `gnoland-1` · RPC `https://rpc.gno.land`
 
 ## Known limits (honest notes)
 
-- **The price feed is posted by hand.** `PostPrice` is called by the admin or one poster account; it is not an oracle. On mainnet it still holds the deploy-time price (2026-12-07, $0.037754).
-- **Prediction is a demo, testnet only in the game.** The game client turns real-GNOT staking off on mainnet, but the deployed mainnet realm still accepts a direct `Predict` call. Because the admin posts the price, the admin could steer results. The deployed mainnet v1 settles on the newest price, so a player could wait for a better one. The next version [`realm/echoshop3`](realm/echoshop3) fixes that: it settles on the first price posted after the window and refuses new predictions when the last price is older than 10 minutes (`TestPredictionUsesFirstPriceAfterWindow`). Deployed code cannot be edited, so `echoshop3` will be deployed and the game switched to it **after judging**; `realm/echoshop` stays byte-for-byte the deployed v1. With no new price posted, every mainnet prediction is refunded in full after the grace period.
-- **Market items live in the game save.** The realm records the listing and sends the GNOT straight to the seller; the item itself moves in the buyer's save file, not on chain.
-- **Usage so far is the team's own wallets.** The mainnet players, the one market trade and the First Seal records so far come from the two team wallets used for testing.
-- **Only the Gno code and the game's chain bridge (`godot/gno.gd`, `web/gnolocal`) are in this repository.** The rest of the game client is not public.
+- **Seals and clears are claims from the game.** The chain cannot watch a battle. v2 limits what one wallet can claim per day and makes First Seals final only after a public 48-hour challenge window; it does not prove each battle happened. A verifier signature from a game server is the next step.
+- **Market items live in the game save.** The chain does not hold the item; it holds the buyer's GNOT until the buyer confirms (or 3 days pass), so a buyer who never got the item can dispute and be refunded.
+- **Admin role.** The admin can void a record or resolve a market dispute, always with a public reason, and can withdraw shop income only.
+- **Usage so far is the team's own wallets.** v2 marks them `(team)` and leaves them out of the race and the stats.
+- **The game client is not public.** This repository holds the realms and the game's chain bridge (`godot/gno.gd`, `web/gnolocal`) only.
 
 ## Roadmap
 
