@@ -10,7 +10,7 @@ This repository holds **only the Gno.land part of the game**: the two realms (sm
 
 - **Play (web build):** https://echosealer.itch.io/echo-sealer
 - **Demo video (gameplay, 2:55):** https://youtu.be/vn6vfF8V3zM (the on-chain seal is at 0:15)
-- **v2 realms (2026-12-17, after the judges' review; live once the mainnet deploy passes GPAS review):**
+- **v2 realms (live on mainnet since 2026-12-16 UTC, passed GPAS):**
   - [`sealledger2`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger2) — The First Seal with daily caps per wallet (60 seals, 15 new species, 3 boss clears a UTC day), a **48-hour challenge window** for every First Sealer and first clear (anyone `Challenge`s, the admin can `Void` inside the window with a public reason and the runner-up moves up), and team wallets marked `(team)` and kept out of the race.
   - [`echoshop3`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop3) — **no price feed and no prediction stall**. Shop prices are fixed in GNOT. Market payments are **held in escrow**: the game calls `Confirm` after the item reaches the buyer's bag; otherwise the seller can `Claim` after 3 days, and the buyer can `Dispute` within those 3 days (the admin's `Resolve` refunds or pays out, reason on the page). The admin can withdraw shop income only, never escrow. Team wallets are marked and not counted in player stats.
 - **Old versions (deployed code cannot be changed or deleted):** [`sealledger`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/sealledger) and [`echoshop`](https://gno.land/r/g1apjc9ahpuz6e3j7yauknvphapm04qlcs5a7j0z/echoshop) stay on mainnet. The game no longer calls them. Do not `Deposit` into the old `echoshop`; its prediction stall is closed for good on our side.
